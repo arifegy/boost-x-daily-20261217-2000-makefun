@@ -1,76 +1,121 @@
-// Validator for the make.fun Boost-X entry boost-x-daily-20261217-2000.
-// Skeleton phase: POSTS.json is {"posts":[]} and the play code is the
-// placeholder [PLAY_CODE]; this checks the four fresh draft texts in
-// POST_TEXTS.md carry @makefunai, make.fun and the placeholder, and that
-// the floor post is named. Once posts are published, POSTS.json must hold
-// exactly 4 unique @Arifegy2 status URLs, each also listed in POST_TEXTS.md.
-// Run with: node main.ts
-
+// Validator for the Boost-X daily entry boost-x-daily-20261217-2000 on make.fun.
+// No external dependencies. Run from the repo directory:
+//   node --experimental-strip-types main.ts
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const FLOOR_POST_ID = "2130763312912814529";
-const PLAY_CODE_PLACEHOLDER = "[PLAY_CODE]";
-const POST_URL = /^https:\/\/x\.com\/Arifegy2\/status\/\d+$/;
+const PLAY_CODE: string = "makefun-armchair-patio-garlic";
+const FLOOR_POST_ID: string = "2130763312912814529";
+const POOL_POST_IDS: string[] = [
+  "2131609664681083027",
+  "2131610038150340724",
+  "2131489503575740727",
+  "2131489818538557641",
+];
 
-function fail(reason: string): never {
-  console.error(`FAIL: ${reason}`);
+const EXPECTED_POST_IDS: string[] = [
+  "2133687400199335994",
+  "2133687770304708654",
+  "2133688035451850998",
+  "2133688344718807390",
+];
+
+const POST_URL_PATTERN: RegExp = /^https:\/\/x\.com\/Arifegy2\/status\/(\d+)$/;
+const POST_URL_GLOBAL: RegExp = /https:\/\/x\.com\/Arifegy2\/status\/\d+/g;
+
+function fail(message: string): never {
+  console.log(`FAIL: ${message}`);
   process.exit(1);
 }
 
-let posts: unknown;
-try {
-  posts = JSON.parse(readFileSync(join(here, "POSTS.json"), "utf8")).posts;
-} catch (error) {
-  fail(`POSTS.json unreadable: ${(error as Error).message}`);
-}
-if (!Array.isArray(posts)) fail('POSTS.json must contain a "posts" array');
-
-let texts: string;
-try {
-  texts = readFileSync(join(here, "POST_TEXTS.md"), "utf8");
-} catch (error) {
-  fail(`POST_TEXTS.md unreadable: ${(error as Error).message}`);
-}
-
-if (!texts.includes(FLOOR_POST_ID)) {
-  fail(`POST_TEXTS.md is missing the floor post ID ${FLOOR_POST_ID}`);
-}
-
-const draftLines = texts
-  .split("\n")
-  .filter((line) => line.trimStart().startsWith("- Text:"));
-if (draftLines.length !== 4) {
-  fail(`expected exactly 4 draft text lines, found ${draftLines.length}`);
-}
-for (const [index, line] of draftLines.entries()) {
-  for (const token of ["@makefunai", "make.fun", PLAY_CODE_PLACEHOLDER]) {
-    if (!line.includes(token)) {
-      fail(`draft text ${index + 1} is missing "${token}"`);
-    }
+// Every pool post must be at or above the floor post ID (numeric comparison).
+const floor: bigint = BigInt(FLOOR_POST_ID);
+for (const poolId of POOL_POST_IDS) {
+  if (BigInt(poolId) < floor) {
+    fail(`pool post ${poolId} is below floor post ${FLOOR_POST_ID}`);
   }
 }
 
-if (posts.length === 0) {
-  console.log(
-    `OK skeleton: 4 fresh drafts ready for make.fun Boost-X 20261217 ` +
-      `(floor ${FLOOR_POST_ID}, play code placeholder, no posts yet).`,
+const repoDir: string = dirname(fileURLToPath(import.meta.url));
+
+// --- POSTS.json: exactly the four expected post URLs ---
+let postsRaw: string;
+try {
+  postsRaw = readFileSync(join(repoDir, "POSTS.json"), "utf8");
+} catch {
+  fail("POSTS.json could not be read");
+}
+
+let postsData: unknown;
+try {
+  postsData = JSON.parse(postsRaw);
+} catch {
+  fail("POSTS.json is not valid JSON");
+}
+
+// Collect every string value in the parsed JSON, whatever its shape.
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+  } else if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) collectStrings(item, out);
+  }
+}
+
+const strings: string[] = [];
+collectStrings(postsData, strings);
+
+const postUrls: string[] = [];
+for (const s of strings) {
+  const matches: string[] | null = s.match(POST_URL_GLOBAL);
+  if (matches) postUrls.push(...matches);
+}
+
+if (postUrls.length !== 4) {
+  fail(`POSTS.json must contain exactly 4 post URLs, found ${postUrls.length}`);
+}
+
+const foundIds: string[] = [];
+for (const url of postUrls) {
+  const match: RegExpMatchArray | null = url.match(POST_URL_PATTERN);
+  if (!match) {
+    fail(`POSTS.json URL does not match the expected pattern: ${url}`);
+  }
+  foundIds.push(match[1]);
+}
+
+const foundSet: Set<string> = new Set(foundIds);
+const expectedSet: Set<string> = new Set(EXPECTED_POST_IDS);
+if (
+  foundSet.size !== expectedSet.size ||
+  [...expectedSet].some((id: string): boolean => !foundSet.has(id))
+) {
+  fail(
+    `POSTS.json post IDs ${[...foundSet].sort().join(", ")} do not match the expected set ${[...expectedSet].sort().join(", ")}`,
   );
-  process.exit(0);
 }
 
-if (posts.length !== 4) fail(`expected exactly 4 posts, found ${posts.length}`);
-if (new Set(posts).size !== posts.length) fail("post URLs must be unique");
-for (const url of posts) {
-  if (typeof url !== "string" || !POST_URL.test(url)) {
-    fail(`invalid post URL: ${String(url)}`);
+// --- POST_TEXTS.md: all four URLs, play code, make.fun, @makefunai ---
+let textsRaw: string;
+try {
+  textsRaw = readFileSync(join(repoDir, "POST_TEXTS.md"), "utf8");
+} catch {
+  fail("POST_TEXTS.md could not be read");
+}
+
+for (const url of postUrls) {
+  if (!textsRaw.includes(url)) {
+    fail(`POST_TEXTS.md is missing post URL ${url}`);
   }
-  if (!texts.includes(url)) fail(`POST_TEXTS.md is missing post URL: ${url}`);
+}
+for (const required of [PLAY_CODE, "make.fun", "@makefunai"]) {
+  if (!textsRaw.includes(required)) {
+    fail(`POST_TEXTS.md is missing required text: ${required}`);
+  }
 }
 
-console.log(
-  `OK: 4 unique @Arifegy2 quote posts verified for make.fun Boost-X 20261217 ` +
-    `(floor ${FLOOR_POST_ID}).`,
-);
+console.log("OK: 4 posts validated for boost-x-daily-20261217-2000");
+process.exit(0);
