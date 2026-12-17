@@ -117,5 +117,28 @@ for (const required of [PLAY_CODE, "make.fun", "@makefunai"]) {
   }
 }
 
-console.log("OK: 4 posts validated for boost-x-daily-20261217-2000");
+// URLs must appear in POST_TEXTS.md in the same order as in POSTS.json.
+let lastIndex: number = -1;
+for (const url of postUrls) {
+  const index: number = textsRaw.indexOf(url);
+  if (index <= lastIndex) {
+    fail(`POST_TEXTS.md URL order does not match POSTS.json order at ${url}`);
+  }
+  lastIndex = index;
+}
+
+// Each required token must appear exactly once per post (4 times total).
+function countOccurrences(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}
+for (const required of [PLAY_CODE, "make.fun", "@makefunai"]) {
+  const count: number = countOccurrences(textsRaw, required);
+  if (count !== 4) {
+    fail(`POST_TEXTS.md must contain "${required}" exactly 4 times, found ${count}`);
+  }
+}
+
+console.log(
+  "OK: 4 posts validated for boost-x-daily-20261217-2000 (URL order matches POSTS.json; play code/make.fun/@makefunai each x4; 4 pool IDs >= floor)",
+);
 process.exit(0);
